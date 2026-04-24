@@ -1,0 +1,18 @@
+DROP TABLE IF EXISTS activity_logs CASCADE;
+DROP TABLE IF EXISTS review_delegations CASCADE;
+DROP TABLE IF EXISTS review_votes CASCADE;
+DROP TABLE IF EXISTS review_requests CASCADE;
+DROP TABLE IF EXISTS records CASCADE;
+DROP TABLE IF EXISTS process_moves CASCADE;
+DROP TABLE IF EXISTS process_stages CASCADE;
+DROP TABLE IF EXISTS process_templates CASCADE;
+DROP TABLE IF EXISTS workspace_memberships CASCADE;
+DROP TABLE IF EXISTS workspaces CASCADE;
+DROP TABLE IF EXISTS users CASCADE;
+DROP TYPE IF EXISTS audit_action;
+DROP TYPE IF EXISTS vote_decision;
+DROP TYPE IF EXISTS approval_status;
+DROP TYPE IF EXISTS approval_strategy;
+DROP TYPE IF EXISTS workspace_role;
+DROP FUNCTION IF EXISTS prevent_audit_modification();
+DROP FUNCTION IF EXISTS update_updated_at();

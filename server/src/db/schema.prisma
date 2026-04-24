@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum workspace_role {
+  owner
+  contributor
+  reviewer
+  observer
+}
+
+enum approval_strategy {
+  none
+  single
+  all
+  quorum
+}
+
+enum approval_status {
+  pending
+  approved
+  rejected
+  cancelled
+  superseded
+}
+
+enum vote_decision {
+  approved
+  rejected
+}
+
+enum audit_action {
+  user_registered         @map("user.registered")
+  user_logged_in          @map("user.logged_in")
+  workspace_created       @map("workspace.created")
+  workspace_membership_added @map("workspace.membership_added")
+  workspace_membership_updated @map("workspace.membership_updated")
+  template_created        @map("template.created")
+  template_updated        @map("template.updated")
+  template_state_added    @map("template.state_added")
+  template_transition_added @map("template.transition_added")
+  record_created          @map("record.created")
+  record_transition_requested @map("record.transition_requested")
+  record_transitioned     @map("record.transitioned")
+  approval_request_created @map("approval_request.created")
+  approval_request_cancelled @map("approval_request.cancelled")
+  approval_vote_cast      @map("approval_vote.cast")
+  approval_request_resolved @map("approval_request.resolved")
+  delegation_created      @map("delegation.created")
+  delegation_revoked      @map("delegation.revoked")
+}
+
+model users {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email      String   @unique @db.VarChar(255)
+  password_hash String @db.VarChar(255)
+  full_name  String   @db.VarChar(255)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  memberships workspace_memberships[]
+  records_created records[] @relation("record_creator")
+  review_requests review_requests[] @relation("requester_user")
+  review_votes review_votes[] @relation("voter_user")
+  delegated_votes review_votes[] @relation("delegated_from_user")
+  review_delegations_created review_delegations[] @relation("delegator_user")
+  review_delegations_received review_delegations[] @relation("delegate_user")
+}
+
+model workspaces {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String   @db.VarChar(255)
+  slug       String   @unique @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  memberships workspace_memberships[]
+  process_templates process_templates[]
+  records records[]
+}
+
+model workspace_memberships {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id  String      @db.Uuid
+  user_id    String      @db.Uuid
+  role       workspace_role @default(contributor)
+  created_at DateTime    @default(now()) @db.Timestamptz(6)
+  updated_at DateTime    @default(now()) @db.Timestamptz(6)
+
+  workspace workspaces @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  user   users   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([workspace_id, user_id])
+}
+
+model process_templates {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id  String   @db.Uuid
+  name       String   @db.VarChar(255)
+  description String?
+  version    Int      @default(1)
+  is_active  Boolean  @default(true)
+  created_by_user_id String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  workspace workspaces @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  states process_stages[]
+  transitions process_moves[]
+}
+
+model process_stages {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_id  String   @db.Uuid
+  workspace_id    String   @db.Uuid
+  name         String   @db.VarChar(100)
+  description  String?
+  is_initial   Boolean  @default(false)
+  is_terminal  Boolean  @default(false)
+  position_order Int    @default(0)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  template process_templates @relation(fields: [template_id], references: [id], onDelete: Cascade)
+  moves_to process_moves[] @relation("move_to_stage")
+  moves_from process_moves[] @relation("move_from_stage")
+}
+
+model process_moves {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_id      String            @db.Uuid
+  workspace_id        String            @db.Uuid
+  from_stage_id    String            @db.Uuid
+  to_stage_id      String            @db.Uuid
+  name             String?           @db.VarChar(100)
+  requires_approval Boolean          @default(false)
+  approval_strategy approval_strategy @default(none)
+  quorum_count     Int?
+  allowed_roles    workspace_role[]
+  created_at       DateTime          @default(now()) @db.Timestamptz(6)
+
+  template process_templates @relation(fields: [template_id], references: [id], onDelete: Cascade)
+  from_stage process_stages @relation("move_from_stage", fields: [from_stage_id], references: [id], onDelete: Cascade)
+  to_stage process_stages @relation("move_to_stage", fields: [to_stage_id], references: [id], onDelete: Cascade)
+  review_requests review_requests[]
+}
+
+model records {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id       String   @db.Uuid
+  template_id     String   @db.Uuid
+  current_stage_id String  @db.Uuid
+  title           String   @db.VarChar(500)
+  description     String?
+  metadata        Json?    @default("{}")
+  version         Int      @default(1)
+  created_by_user_id      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  workspace workspaces @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  creator users @relation("record_creator", fields: [created_by_user_id], references: [id], onDelete: NoAction)
+  review_requests review_requests[]
+}
+
+model review_requests {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id       String          @db.Uuid
+  record_id         String          @db.Uuid
+  transition_id   String          @db.Uuid
+  requested_by_user_id    String          @db.Uuid
+  status          approval_status @default(pending)
+  idempotency_key String?         @db.VarChar(255)
+  required_approvals_snapshot Int?
+  resolved_at     DateTime?       @db.Timestamptz(6)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+
+  record records @relation(fields: [record_id], references: [id], onDelete: Cascade)
+  transition process_moves @relation(fields: [transition_id], references: [id], onDelete: NoAction)
+  requester users @relation("requester_user", fields: [requested_by_user_id], references: [id], onDelete: NoAction)
+  review_votes review_votes[]
+}
+
+model review_votes {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  approval_request_id String        @db.Uuid
+  workspace_id        String        @db.Uuid
+  voter_id            String        @db.Uuid
+  delegated_from_id   String?       @db.Uuid
+  decision            vote_decision
+  comment             String?
+  created_at          DateTime      @default(now()) @db.Timestamptz(6)
+
+  review_request review_requests @relation(fields: [approval_request_id], references: [id], onDelete: Cascade)
+  voter users @relation("voter_user", fields: [voter_id], references: [id], onDelete: NoAction)
+  delegated_from users? @relation("delegated_from_user", fields: [delegated_from_id], references: [id], onDelete: NoAction)
+}
+
+model review_delegations {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id String   @db.Uuid
+  delegator_id String   @db.Uuid
+  delegate_id  String   @db.Uuid
+  valid_from   DateTime @default(now()) @db.Timestamptz(6)
+  valid_until  DateTime? @db.Timestamptz(6)
+  is_active    Boolean  @default(true)
+  reason       String?
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  delegator users @relation("delegator_user", fields: [delegator_id], references: [id], onDelete: Cascade)
+  delegate users @relation("delegate_user", fields: [delegate_id], references: [id], onDelete: Cascade)
+}
+
+model activity_logs {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspace_id   String?     @db.Uuid
+  actor_id    String?     @db.Uuid
+  action      audit_action
+  entity_type String?     @db.VarChar(100)
+  entity_id   String?     @db.Uuid
+  before_state Json?
+  after_state Json?
+  metadata    Json?       @default("{}")
+  ip_address  Unsupported("inet")?
+  created_at  DateTime    @default(now()) @db.Timestamptz(6)
+}
